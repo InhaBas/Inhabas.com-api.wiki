@@ -394,7 +394,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
 <br>
 
-### 1.5.3. 소셜계정 정보 (팩토리 패턴)
+### 1.5.3. 소셜계정 정보
 
 
 > 구글, 네이버, 카카오 등 provider 마다 개인정보를 반환하는 json 형태가 다 다르다.  
