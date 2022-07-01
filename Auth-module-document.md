@@ -12,7 +12,7 @@
 ***
 
 
-### 1. OAuth 2.0 인증
+# 1. OAuth 2.0 인증
 
 > OAuth2.0 프로토콜을 이용하여 소셜로그인을 지원하는 것을 목표로 한다.  Spring Security 에서 제공하는 oauth2 기능을 이용한다.  
 >
@@ -21,11 +21,11 @@
 
 <br>
 
-### 1.1. OAuth2.0 로그인 흐름
+## 1.1. OAuth2.0 로그인 흐름
 
 <br>
 
-#### 1.1.1. 인증 시작점
+### 1.1.1. 인증 시작점
   인증의 시작점은 `https://www.inhabas.com/api/login/oauth2/authorization/{provider}?redirect_url={}` 와 같은 형식이다.  
 
   IBAS 의 로그인 기능을 이용하기 위해서는 위의 endpoint 를 호출해야만 하고, 로그인 성공 여부를 알기 위해서 `redirect_url`을 명시해야한다. 
@@ -34,7 +34,7 @@
 
 <br>
 
-#### 1.1.2 백엔드 인증 흐름
+### 1.1.2 백엔드 인증 흐름
 
 > 1. user agent 에서 인증시작 url 을 호출
 > 2. 인증 모듈에서 OAuth2.0 `authorization code` 방식의 인증을 시작.  
@@ -52,9 +52,9 @@
 
 <br>
 
-### 1.2. spring security 설정
+## 1.2. spring security 설정
 
-#### 1.2.1. 설정 코드
+### 1.2.1. 설정 코드
 
 > 아래와 같이 코드를 설정한 이유는 후술하도록 하겠다.
 
@@ -96,7 +96,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 ```
 <br>
 
-#### 1.2.2. AbstractAuthenticationProcessingFilter
+### 1.2.2. AbstractAuthenticationProcessingFilter
 
 [정리해 놓은 이슈](https://github.com/InhaBas/Inhabas.com-api/issues/3)
 
@@ -116,7 +116,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 <br>
 
-#### 1.2.3 AuthorizationRequestRepository
+### 1.2.3 AuthorizationRequestRepository
 
 > OAuth2.0 인증 프로토콜 과정에서는 리다이렉트가 많이 발생한다. 이 과정을 처리하기 위한 필터 OAuth2AuthorizationRequestRedirectFilter.  
 > 이미 정해진 프로토콜에 의해 `api 서버` <-> `Provider` 통신에서 여러 url 파라미터들을 이용하는데,  
@@ -129,7 +129,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 <br>
 
-#### 1.2.4. 구현 사항
+### 1.2.4. 구현 사항
 잠깐 정리해보자면, spring security oauth2 를 사용하기 위해서는 아래의 요소를 구현해야한다.  
 
     1. SuccessHandler 및 FailureHandler 구현               : 로그인 결과를 토대로 적절한 처리          
@@ -139,28 +139,28 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 <br>
 
-### 1.3. SuccessHandler 및 FailureHandler 구현  
+## 1.3. SuccessHandler 및 FailureHandler 구현  
 
 <br>
 
-### 1.4. HttpCookieOAuth2AuthorizationRequestRepository 구현
+## 1.4. HttpCookieOAuth2AuthorizationRequestRepository 구현
 
 <br>
 
-### 1.5 OAuth2UserService 구현
+## 1.5 OAuth2UserService 구현
 
-
-<br>
-
-***
-
-## 2. 토큰
 
 <br>
 
 ***
 
-## 3. 예외
+# 2. 토큰
+
+<br>
+
+***
+
+# 3. 예외
 
 
 
