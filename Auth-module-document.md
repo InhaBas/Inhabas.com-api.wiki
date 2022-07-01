@@ -430,7 +430,7 @@ public interface OAuth2UserInfoFactory {
 }
 ```
 
-#### 1.5.3.1 OAuth2UserInfo 
+#### 1.5.3.2 OAuth2UserInfo 
 
 ```java
 public abstract class OAuth2UserInfo {
