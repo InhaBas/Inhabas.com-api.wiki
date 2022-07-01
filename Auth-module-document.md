@@ -394,12 +394,14 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
 <br>
 
-### 1.5.3. OAuth2UserInfoFactory
+### 1.5.3. OAuth2 인증 결과 (팩토리 패턴)
 
 
 > 구글, 네이버, 카카오 등 provider 마다 개인정보를 반환하는 json 형태가 다 다르다.  
 > 다 다른 정보들을 일관성 있는 인터페이스로 사용하기 위해 `OAuth2UserInfo` 클래스를 생성했다.  
 > `Map<String, Object>` -> `OAuth2UserInfo` 로의 변환을 위해 아래와 같은 팩토리 패턴을 사용한다.  
+
+#### 1.5.3.1 OAuth2UserInfoFactory
 
 ```java
 public interface OAuth2UserInfoFactory {
@@ -428,13 +430,45 @@ public interface OAuth2UserInfoFactory {
 }
 ```
 
+#### 1.5.3.1 OAuth2UserInfo 
+
+```java
+public abstract class OAuth2UserInfo {
+
+    protected Map<String, Object> attributes;
+    protected OAuth2Provider provider;
+    public OAuth2UserInfo(OAuth2Provider provider, Map<String, Object> attributes) {
+        this.provider = provider;
+        this.attributes = attributes;
+    }
+    public OAuth2Provider getProvider() {
+        return provider;
+    }
+    public Map<String, Object> getAttributes() {
+        return Collections.unmodifiableMap(attributes);
+    }
+    public abstract String getId();
+    public abstract String getName();
+    public abstract String getEmail();
+    public abstract String getImageUrl();
+    public abstract Map<String, Object>  getExtraData();
+
+    public boolean validateNecessaryFields() {
+        return StringUtils.hasText(this.getEmail())
+                && StringUtils.hasText(this.getId())
+                && StringUtils.hasText(this.getName())
+                && StringUtils.hasText(this.getImageUrl());
+    }
+}
+```
+
 변환에 관련된 코드는 [여기서](https://github.com/InhaBas/Inhabas.com-api/tree/3c804057d6e6cf1fa3893380c22ce0e556ab6912/auth-module/src/main/java/com/inhabas/api/auth/domain/oauth2/userInfo) 더 확인할 수 있다. 
 
 <br>
 
 ### 1.5.4. 기존회원 권한 불러오기
 
-#### 1.5.4.1 로직
+#### 1.5.4.1 로직 (제어의 역전)
 
 > 이 부분에서 조금 고민을 했었다.  
 > 인증 모듈은 순수한 모듈이어야 하지, 회원 서비스를 의존해서는 안된다고 생각했다.  
