@@ -178,9 +178,9 @@ AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현�
 
 <br>
 
-## 1.4. SuccessHandler 및 FailureHandler 구현  
+## 1.4. Handler 구현  
 
-### 1.4.1 Oauth2AuthenticationSuccessHandler 
+### 1.4.1 SuccessHandler 
 
 #### 1.4.1.1 로직
 
@@ -272,7 +272,7 @@ public class Oauth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
 <br>
 
-### 1.4.2 Oauth2AuthenticationFailureHandler 
+### 1.4.2 FailureHandler 
 
 #### 1.4.2.1 로직
 
