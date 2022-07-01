@@ -82,9 +82,9 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
                         .baseUri("/login/oauth2/authorization")  // 인증 시작 url 을 설정. "/login/oauth2/authorization/{provider}" 의 형식이다.
                         .authorizationRequestRepository(httpCookieOAuth2AuthorizationRequestRepository)  // 요청을 request cookie에 저장.
                         .and()
-                        .userInfoEndpoint()
-                            .userService(customOAuth2UserService)  // 사용자 소셜계정 인증정보를 이용해서, db에 있는 기존 회원 정보를 불러오기 위함.
-                            .and()
+                    .userInfoEndpoint()
+                        .userService(customOAuth2UserService)  // 사용자 소셜계정 인증정보를 이용해서, db에 있는 기존 회원 정보를 불러오기 위함.
+                        .and()
                     .failureHandler(oauth2AuthenticationFailureHandler)  // 소셜 로그인 실패 시 
                     .successHandler(oauth2AuthenticationSuccessHandler)  // 소셜 로그인 성공 시
                     .and()
@@ -101,7 +101,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 [당시 공부했던 이슈](https://github.com/InhaBas/Inhabas.com-api/issues/3)
 
 <p align="center">
-<img src="https://user-images.githubusercontent.com/81698076/176849285-031c9ca0-97ed-4137-b6ba-1863cf04998b.png" width="50%" height="50%"/></p>
+<img src="https://user-images.githubusercontent.com/81698076/176849285-031c9ca0-97ed-4137-b6ba-1863cf04998b.png" width="80%" height="80%"/></p>
 
   `SecurityFilterChain` 에서 인증을 진행하는 핵심 필터는 `AbstractAuthenticationProcessingFilter` 이다. oauth2login 을 활성화하면, 이 필터는 `OAuth2LoginAuthenticationFilter` 에게 구체적인 인증을 위임한다. 이 때 직접 구현해야하는 사항은 다음과 같다.
 
@@ -179,6 +179,8 @@ AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현�
 <br>
 
 ## 1.4. Handler 구현  
+
+<br>
 
 ### 1.4.1. SuccessHandler 
 
