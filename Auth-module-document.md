@@ -34,7 +34,7 @@
 
 <br>
 
-### 1.1.2 백엔드 인증 흐름
+### 1.1.2. 백엔드 인증 흐름
 
 > 1. user agent 에서 인증시작 url 을 호출
 > 2. 인증 모듈에서 OAuth2.0 `authorization code` 방식의 인증을 시작.  ([authorization code 방식?](https://letsmakemyselfprogrammer.tistory.com/103?category=1042409))  
@@ -141,19 +141,19 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 ## 1.3. HttpCookieOAuth2AuthorizationRequestRepository 구현
 
-### 1.3.1 CookieUtils
+### 1.3.1. CookieUtils
 
 먼저 request, response 에 cookie 를 저장, 불러오기, 삭제 등의 작업을 할 수 있는 [CookieUtils](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/oauth2/cookie/CookieUtils.java) 를 구현했다.
 
 <br>
 
-### 1.3.2 HttpCookieOAuth2AuthorizationRequestRepository 
+### 1.3.2. 구현 상세
 
 AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현하면 된다.
 
 <br>
 
-#### 1.3.2.1 saveAuthorizationRequest
+#### 1.3.2.1 save 함수
 
 `OAuth2AuthorizationRequest` 는 OAuth2.0 표준 프로토콜에 따라서 `api server` <-> `provider` 간 통신할 때 `SpringSecurity`가 사용하는 객체이다.  
 이 객체는 `OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME` 이라는 key 값으로 저장한다.  
@@ -180,7 +180,7 @@ AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현�
 
 ## 1.4. Handler 구현  
 
-### 1.4.1 SuccessHandler 
+### 1.4.1. SuccessHandler 
 
 #### 1.4.1.1 로직
 
@@ -272,7 +272,7 @@ public class Oauth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
 <br>
 
-### 1.4.2 FailureHandler 
+### 1.4.2. FailureHandler 
 
 #### 1.4.2.1 로직
 
@@ -340,8 +340,133 @@ public class Oauth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
 <br>
 
 
-## 1.5 OAuth2UserService 구현
+## 1.5. OAuth2UserService 구현
 
+`DefaultOAuth2UserService`를 상속받아서, `loadUser`를 구현해야한다.
+
+<br>
+
+### 1.5.1. 로직
+
+> 1. OAuth2 인증 결과를 이용하여 사용자 정보를 정제, 추출한다.
+> 2. 로그인 및 회원가입에 필요한 필수 값이 다 들어있는지 검사한다.
+> 3. 해당 소셜 계정을 db에 저장한다. (로그인 로그)
+> 4. 소셜 계정 정보로 기존 회원 권한을 조회하여 들고 온다.
+> 5. (소셜 게정 + 권한) 정보를 반환
+
+<br>
+
+### 1.5.2. CustomOAuth2UserService 
+
+```java
+@Component
+@RequiredArgsConstructor
+public class CustomOAuth2UserService extends DefaultOAuth2UserService {
+
+    private final SocialAccountService socialAccountService;  // 소셜 계정 정보 저장하기 위함.
+    private final UserAuthorityProvider userAuthorityProvider;  // 계정 정보로 기존회원 권한을 검색하고 들고오기 위함.
+
+    @Override
+    public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
+
+        DefaultOAuth2User oAuth2User = (DefaultOAuth2User) super.loadUser(userRequest);  
+
+        OAuth2UserInfo oAuth2UserInfo = OAuth2UserInfoFactory.getOAuth2UserInfo(  // factory 패턴을 이용, provider 종류에 상관없이 일관성있게 사용하도록 OAuth2UserInfo 객체로 변환한다.
+                userRequest.getClientRegistration().getRegistrationId(), oAuth2User.getAttributes());
+
+        // 필수값 받아왔는지 확인
+        if(!oAuth2UserInfo.validateNecessaryFields()) {
+            throw new InvalidUserInfoException();
+        }
+        // db 에 소셜 계정 정보 update
+        socialAccountService.updateSocialAccountInfo(oAuth2UserInfo);
+
+        // 현재 로그인하려는 유저에 맞는 권한을 들고옴.
+        Collection<SimpleGrantedAuthority> authorities = userAuthorityProvider.determineAuthorities(oAuth2UserInfo);
+
+        String nameAttributeKey = userRequest.getClientRegistration().getProviderDetails().getUserInfoEndpoint()
+                .getUserNameAttributeName();  // provider 자체 회원 table id 컬럼에 해당하는 field. (구글은 sub, 네이버는 uid, 등..)
+
+        return new DefaultOAuth2User(authorities, oAuth2UserInfo.getAttributes(), nameAttributeKey);
+    }
+}
+```
+
+<br>
+
+### 1.5.3. OAuth2UserInfoFactory
+
+
+> 구글, 네이버, 카카오 등 provider 마다 개인정보를 반환하는 json 형태가 다 다르다.  
+> 다 다른 정보들을 일관성 있는 인터페이스로 사용하기 위해 `OAuth2UserInfo` 클래스를 생성했다.  
+> `Map<String, Object>` -> `OAuth2UserInfo` 로의 변환을 위해 아래와 같은 팩토리 패턴을 사용한다.  
+
+```java
+public interface OAuth2UserInfoFactory {
+    static OAuth2UserInfo getOAuth2UserInfo(String registrationId, Map<String, Object> attributes) {
+
+        OAuth2UserInfo userInfo = null;
+        OAuth2Provider oAuth2Provider = OAuth2Provider.convert(registrationId);
+        switch (oAuth2Provider) {
+            case GOOGLE:
+                userInfo = new GoogleOAuth2UserInfo(attributes);
+                break;
+            case NAVER:
+                userInfo = new NaverOAuth2UserInfo(attributes);
+                break;
+            case KAKAO:
+                userInfo = new KakaoOAuth2UserInfo(attributes);
+                break;
+            default:
+                throw new UnsupportedOAuth2ProviderException();
+        }
+
+        return userInfo;
+    }
+
+    // ...
+}
+```
+
+변환에 관련된 코드는 [여기서](https://github.com/InhaBas/Inhabas.com-api/tree/3c804057d6e6cf1fa3893380c22ce0e556ab6912/auth-module/src/main/java/com/inhabas/api/auth/domain/oauth2/userInfo) 더 확인할 수 있다. 
+
+<br>
+
+### 1.5.4. 기존회원 권한 불러오기
+
+#### 1.5.4.1 로직
+
+> 이 부분에서 조금 고민을 했었다.  
+> 인증 모듈은 순수한 모듈이어야 하지, 회원 서비스를 의존해서는 안된다고 생각했다.  
+> 하지만 회원 서비스를 통해야만, 회원 권한 정보를 불러올 수 있었다.  
+> 그래서 `UserAuthorityProvider` 라는 인터페이스를 만들어서, 회원 서비스가 determineAuthorities 메소드를 구현하도록 강제했다. (제어의 역전)  
+
+#### 1.5.4.2 인터페이스
+
+```java
+public interface UserAuthorityProvider {
+
+    Collection<SimpleGrantedAuthority> determineAuthorities(OAuth2UserInfo oAuth2UserInfo);
+}
+
+```
+
+#### 1.5.4.3 기본 구현체
+
+아무런 구현체도 없으면 실행 시 오류가 발생한다.  
+따라서 기본 구현체를 만들어두고 `@ConditionalOnMissingBean`으로 빈으로 등록했다.  
+회원 서비스에서 따로 구현을 하면, 이 구현체는 사용되지 않는다.  
+
+```java
+public class DefaultUserAuthorityProvider implements UserAuthorityProvider {
+
+    @Override
+    public Collection<SimpleGrantedAuthority> determineAuthorities(OAuth2UserInfo oAuth2UserInfo) {
+
+        return Collections.singleton(new SimpleGrantedAuthority("ROLE_anonymous"));
+    }
+}
+```
 
 <br>
 
