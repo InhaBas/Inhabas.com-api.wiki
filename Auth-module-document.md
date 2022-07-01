@@ -37,7 +37,7 @@
 ### 1.1.2 백엔드 인증 흐름
 
 > 1. user agent 에서 인증시작 url 을 호출
-> 2. 인증 모듈에서 OAuth2.0 `authorization code` 방식의 인증을 시작.  
+> 2. 인증 모듈에서 OAuth2.0 `authorization code` 방식의 인증을 시작.  ([authorization code 방식?](https://letsmakemyselfprogrammer.tistory.com/103?category=1042409))  
 >     2-1. 소셜로그인 후 provider 측에서 사용자의 개인정보를 제공한다.  
 >     2-2. 소셜 계정 정보를 db 에 저장한다. (로그인 로그 남기기 용도)  
 >     2-3. 개인정보를 토대로 기존 회원인지 확인. -> 회원이 아니면 로그인 실패  
@@ -98,7 +98,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 ### 1.2.2. AbstractAuthenticationProcessingFilter
 
-[정리해 놓은 이슈](https://github.com/InhaBas/Inhabas.com-api/issues/3)
+[당시 공부했던 이슈](https://github.com/InhaBas/Inhabas.com-api/issues/3)
 
 <p align="center">
 <img src="https://user-images.githubusercontent.com/81698076/176849285-031c9ca0-97ed-4137-b6ba-1863cf04998b.png" width="50%" height="50%"/></p>
@@ -109,9 +109,9 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 - OAuth2UserService : OAuth2.0 인증 결과를 바탕으로 기존 유저인지 데이터베이스를 통해 확인하는 작업을 한다. 상속받아서 CustomOauth2UserService 등의 이름으로 구현한다.
 
 직접 구현해야하는 것은 아니지만 따로 Bean 으로 등록 해주어야하는 게 있다.
-- 사진 우측에 보면 `OAuth2AuthorizedClientRepository` 가 보인다.  
-  spring 기본 설정으로 `AuthenticatedPrincipalOAuth2AuthorizedClientRepository` 이 설정되어 있는데, InMemoryOAuth2AuthorizedClientService 에게 위임한다.  
-  인메모리 방식이 권장되지 않기 때문에, `HttpSessionOAuth2AuthorizedClientRepository`로 설정해야한다.  
+- 사진 우측에 보면 `AuthorizedClientRepository` 가 보인다.  
+  spring 기본 설정으로 `AuthenticatedPrincipalOAuth2AuthorizedClientRepository` 가 설정되어 있는데, InMemoryOAuth2AuthorizedClientService 에게 위임한다.  
+  인메모리 방식이 권장되지 않기 때문에, `HttpSessionOAuth2AuthorizedClientRepository`로 설정하는 것이 좋다.  
   (https://github.com/spring-projects/spring-boot/issues/24237)
 
 <br>
@@ -123,7 +123,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 > 이런 정보들을 중간에 제대로 저장하면서 처리하기 위해 springSecurity 는 `AuthorizationRequestRepository`를 사용한다.  
 > (default는 `HttpSessionOAuth2AuthorizationRequestRepository`이다.)  
 
- 로그인 로직이 완전히 종료되면, 처음 로그인 요청할 때 호출했던 {redirect_url}로 리다이렉트 시켜주어야한다.
+ 로그인 로직이 완전히 종료되면, 처음 프론트엔드에서 로그인 요청할 때 파라미터로 기재했던 {redirect_url}로 리다이렉트 시켜주어야한다.
  즉 {redirect_url}를 인증 과정(multiple redirects)동안 잘 유지하고 있어야한다.
  따라서 Request cookie 에 저장하기 위해, `AuthorizationRequestRepository`를 상속받아서 `HttpCookieOAuth2AuthorizationRequestRepository`를 구현한다.
 
@@ -139,13 +139,206 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
 
 <br>
 
-## 1.3. SuccessHandler 및 FailureHandler 구현  
+## 1.3. HttpCookieOAuth2AuthorizationRequestRepository 구현
+
+### 1.3.1 CookieUtils
+
+먼저 request, response 에 cookie 를 저장, 불러오기, 삭제 등의 작업을 할 수 있는 [CookieUtils](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/oauth2/cookie/CookieUtils.java) 를 구현했다.
 
 <br>
 
-## 1.4. HttpCookieOAuth2AuthorizationRequestRepository 구현
+### 1.3.2 HttpCookieOAuth2AuthorizationRequestRepository 
+
+AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현하면 된다.
 
 <br>
+
+#### 1.3.2.1 saveAuthorizationRequest
+
+`OAuth2AuthorizationRequest` 는 OAuth2.0 표준 프로토콜에 따라서 `api server` <-> `provider` 간 통신할 때 `SpringSecurity`가 사용하는 객체이다.  
+이 객체는 `OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME` 이라는 key 값으로 저장한다.  
+우리가 보존할 {redirect_url} 은 프론트엔드 또는 모바일에서 보내준 값이므로, `REDIRECT_URL_PARAM_COOKIE_NAME` 라는 key 값으로 따로 구분하여 저장한다.  
+이것만 알면 다른 removeAuthorizationRequest, loadAuthorizationRequest 함수는 그냥 이해되므로 [링크](https://github.com/InhaBas/Inhabas.com-api/blob/3c804057d6e6cf1fa3893380c22ce0e556ab6912/auth-module/src/main/java/com/inhabas/api/auth/domain/oauth2/cookie/HttpCookieOAuth2AuthorizationRequestRepository.java#L24)만 첨부하도록 하겠다.
+
+```java
+    @Override
+    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest, HttpServletRequest request, HttpServletResponse response) {
+        if (authorizationRequest == null) {
+            CookieUtils.deleteCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME);
+            CookieUtils.deleteCookie(request, response, REDIRECT_URL_PARAM_COOKIE_NAME);
+            return;
+        }
+        CookieUtils.setCookie(response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME, CookieUtils.serialize(authorizationRequest), cookieExpireSeconds);
+        String redirectUrlAfterLogin = request.getParameter(REDIRECT_URL_PARAM_COOKIE_NAME);
+        if (StringUtils.isNotBlank(redirectUrlAfterLogin)) {
+            CookieUtils.setCookie(response, REDIRECT_URL_PARAM_COOKIE_NAME, redirectUrlAfterLogin, cookieExpireSeconds);
+        }
+    }
+```
+
+<br>
+
+## 1.4. SuccessHandler 및 FailureHandler 구현  
+
+### 1.4.1 Oauth2AuthenticationSuccessHandler 
+
+#### 1.4.1.1 로직
+
+아무런 오류도 발생하지 않고 Oauth2 인증이 끝나면, 실행된다.  
+`{redirect_url}?access_token={}&refresh_token={}&expires_in={}&image_url={}`처럼 응답하는 것을 목표로 한다.
+성공 핸들러의 로직은 아래와 같다.
+
+> 1. request cookie 에서 {redirect_url} 을 꺼낸다.
+> 2. redirect_url 유효성 검증을 진행한다. (redirect_url forgery 방지 보안 로직)  
+>    2-1. 유효하지 않으면 `UnauthorizedRedirectUrlException`을 발생시킴 -> FailureHandler로 이동한다.
+> 3. 로그인에 필요한 프로필 이미지와 토큰을 발급한다.
+> 4. request와 response 에 남아있을 cookie를 다 지운다.  
+> 5. `{redirect_url}?access_token={}&...` 로 리다이렉트 시킨다.  
+
+#### 1.4.1.2 redirect forgery 방지 보안 로직
+  미리 설정 파일에 기재해 둔 redirect_url 만 가능하다.  
+  => [AuthProperities 확인](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/AuthProperties.java)
+
+
+#### 1.4.1.3 코드
+
+```java
+@RequiredArgsConstructor
+public class Oauth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
+
+    private final TokenProvider tokenProvider;
+    private final AuthProperities authProperties;  // @ConfigurationProperties
+    private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+
+    @Override
+    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException {
+        String targetUrl = this.determineTargetUrl(request, response, authentication);  // 1~3 번 과정 진행
+
+        if (response.isCommitted()) {
+            logger.debug("Response has already been committed. Unable to redirect to " + targetUrl);
+            return;
+        }
+
+        this.clearAuthenticationAttributes(request);
+        this.httpCookieOAuth2AuthorizationRequestRepository.clearCookies(request, response);
+        this.getRedirectStrategy().sendRedirect(request, response, targetUrl);
+    }
+```
+
+<details>
+    <summary>determineTargetUrl(request, response, authentication)</summary>
+
+```java
+    /**
+     * @param authentication 인증 완료된 결과
+     * @return 인증 결과를 사용해서 access 토큰을 발급하고, 쿠키에 저장되어 있던 redirect_uri(프론트에서 적어준 것)와 합쳐서 반환.
+     * 명시되지 않으면 설정파일({@link AuthProperties})에 명시된 default redirect url 값 적용
+     */
+    @Override
+    protected String determineTargetUrl(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+
+        String targetUrl = CookieUtils.resolveCookie(request, REDIRECT_URL_PARAM_COOKIE_NAME)  // request 에서 쿠키를 꺼냄
+                .map(Cookie::getValue)
+                .orElse(authProperties.getOauth2().getDefaultRedirectUri()); // 없으면 default 로 설정파일에 기재해 둔 url 사용.
+
+        if (notAuthorized(targetUrl)) {  // redirect forgery 검사 로직.
+            /* 여기서 AuthenticationException 이 발생하면 예외는 AbstractAuthenticationProcessingFilter.doFilter 에서 처리된다.
+             *   - AbstractAuthenticationProcessingFilter.doFilter 안에서 try~ catch~ 에서 잡힘.
+             *   -    -> AbstractAuthenticationProcessingFilter.unsuccessfulAuthentication()
+             *   -    -> Oauth2AuthenticationFailureHandler().onAuthenticationFailure()
+             * */
+            throw new UnauthorizedRedirectUrlException();
+        }
+
+        String imageUrl = OAuth2UserInfoFactory.getOAuth2UserInfo((OAuth2AuthenticationToken) authentication)
+                .getImageUrl();
+
+        return UriComponentsBuilder.fromUriString(targetUrl)
+                .queryParam("access_token", tokenProvider.createAccessToken(authentication))  // 토큰 발급
+                .queryParam("refresh_token", tokenProvider.createRefreshToken(authentication))  // 리프레시 토큰 발급 및 저장
+                .queryParam("expires_in", tokenProvider.getExpiration())
+                .queryParam("image_url", imageUrl)
+                .build().toUriString();
+    }
+
+    private boolean notAuthorized(String redirectUrl) {
+        return !redirectUrl.isBlank() &&
+                !authProperties.getOauth2().isAuthorizedRedirectUri(redirectUrl);  // 설정 파일에 적혀있는 redirect url 목록만 가능하다.
+    }
+}
+```
+
+</details>
+
+<br>
+
+### 1.4.2 Oauth2AuthenticationFailureHandler 
+
+#### 1.4.2.1 로직
+
+OAuth2.0 인증 도중 오류가 하나라도 발생하면 호출된다.  
+`{redirect_url}?error={}`처럼 응답하는 것을 목표로 한다.
+실패 핸들러의 로직은 아래와 같다.
+
+> 1. request 쿠키에서 {redirect_url} 을 꺼낸다.
+> 2. {redirect_url} 에 대한 유효성 검사를 진행한다. (redirect forgery 방지)
+> 3. 오류 메세지를 예외 인스턴스에서 꺼내서 url parameter 에 붙인다.
+> 4. request, response 에 남아있을 쿠키를 지운다.
+> 5. `{redirect_url}?error={}`형태의 주소로 리다이렉트한다.
+
+#### 1.4.2.2 코드
+
+```java
+@RequiredArgsConstructor
+public class Oauth2AuthenticationFailureHandler extends SimpleUrlAuthenticationFailureHandler {
+
+    private final AuthProperties authProperties;
+    private final HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+    private static final String ERROR_PARAM = "?error=";
+
+    @Override
+    public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception) throws IOException {
+
+        String redirectUri = CookieUtils.resolveCookie(request, REDIRECT_URL_PARAM_COOKIE_NAME)
+                .map(Cookie::getValue)
+                .orElse(null);
+
+        String targetUrl = getAuthorizedTargetUrl(exception, redirectUri);
+
+        httpCookieOAuth2AuthorizationRequestRepository.clearCookies(request, response);
+        getRedirectStrategy().sendRedirect(request, response, targetUrl);
+    }
+
+    // ... 생략 ...
+
+}
+```
+
+<details>
+    <summary>getAuthorizedTargetUrl(exception, redirectUri)</summary>
+
+    private String getAuthorizedTargetUrl(AuthenticationException exception, String redirectUri) {
+
+        StringBuilder targetUrl = new StringBuilder();
+        if (exception instanceof UnauthorizedRedirectUrlException || redirectUri.isBlank() || notAuthorized(redirectUri)) {
+            targetUrl.append(authProperties.getOauth2().getDefaultRedirectUri());  // 유효하지 않으면 기본 주소로 리다이렉트
+        }
+        else {
+            targetUrl.append(redirectUri);
+        }
+        targetUrl.append(ERROR_PARAM).append(getExceptionMessage(exception));  // 에러코드 붙이기
+
+        return targetUrl.toString();
+    }
+
+    private boolean notAuthorized(String redirectUrl) {
+        return !redirectUrl.isBlank() &&
+                !authProperties.getOauth2().isAuthorizedRedirectUri(redirectUrl);  // 설정파일에 기재한 redirect_url 만 가능
+    }
+
+</details>
+<br>
+
 
 ## 1.5 OAuth2UserService 구현
 
