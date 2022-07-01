@@ -23,8 +23,6 @@
 
 ## 1.1. OAuth2.0 로그인 흐름
 
-<br>
-
 ### 1.1.1. 인증 시작점
   인증의 시작점은 `https://www.inhabas.com/api/login/oauth2/authorization/{provider}?redirect_url={}` 와 같은 형식이다.  
 
@@ -179,8 +177,6 @@ AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현�
 <br>
 
 ## 1.4. Handler 구현  
-
-<br>
 
 ### 1.4.1. SuccessHandler 
 
