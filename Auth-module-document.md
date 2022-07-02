@@ -12,7 +12,9 @@
 ***
 
 
-# 1. OAuth 2.0 인증
+# 1. OAuth 2.0 인증 
+
+[RFC6749](https://datatracker.ietf.org/doc/html/rfc6749) 참고했다.
 
 > OAuth2.0 프로토콜을 이용하여 소셜로그인을 지원하는 것을 목표로 한다.  Spring Security 에서 제공하는 oauth2 기능을 이용한다.  
 >
@@ -507,26 +509,28 @@ public class DefaultUserAuthorityProvider implements UserAuthorityProvider {
 
 # 2. 토큰
 
-    OAuth2 인증이 성공적으로 끝나고 기존 회원이라는 사실이 최종적으로 확인되면, successHanlder 가 호출된다.  
-    핸들러에서는 해당 회원에게 토큰을 발급하고, api 요청을 할때마다 요청 헤더에 `Authorization : Bearer {access_token}` 형식으로 넣어주어야 한다.  
-    그러면 api server 에서는 securityFilterChain 에서 해당 토큰을 인증하고 인증 결과를 `securityContext` 에 담도록 해야한다.  
-    `securityContext` 에 담긴 인증결과를 기반으로 접근 제어를 한다.  
+  OAuth2 인증이 성공적으로 끝나고 기존 회원이라는 사실이 최종적으로 확인되면, successHanlder 가 호출된다.  
+  핸들러에서는 해당 회원에게 토큰을 발급하고, api 요청을 할때마다 요청 헤더에 `Authorization : Bearer {access_token}` 형식으로 넣어주어야 한다.  
+  그러면 api server 에서는 securityFilterChain 에서 해당 토큰을 인증하고 인증 결과를 `securityContext` 에 담도록 해야한다.  
+  `securityContext` 에 담긴 인증결과를 기반으로 접근 제어를 한다.  
 
     따라서 구현한 사항은 다음과 같다.  
     1. 토큰 생성
     2. 토큰 재발급
     3. 토큰을 인증하는 Filter
 
-    추가적으로 여기서는 JWT 토큰을 사용하지만, 다른 형태의 토큰을 사용할 수 있으므로  
-    Token에 대한 추상화 수준을 높이고 JWT 토큰을 구현체로 사용하도록 했다.
+  추가적으로 여기서는 JWT 토큰을 사용하지만, 다른 형태의 토큰을 사용할 수 있으므로  
+  Token에 대한 추상화 수준을 높이고 JWT 토큰을 구현체로 사용하도록 했다.
+
+  [RFC6749](https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.1)을 참고했다.
 
 ## 2.1. 토큰 생성
 
 ### 2.1.1 TokenProvider
 
-(1) 액세스 토큰 및 리프레시 토큰 생성
-(2) 토큰 유효성 검증
-(3) 토큰 decode : 토큰 정보를 해석해서 securityContext 에 담을 수 있는 `AbstractAuthenticationToken` 의 subclass type 으로 반환한다.
+(1) 액세스 토큰 및 리프레시 토큰 생성  
+(2) 토큰 유효성 검증  
+(3) 토큰 decode : 토큰 정보를 해석해서 securityContext 에 담을 수 있는 `AbstractAuthenticationToken` 의 subclass type 으로 반환한다.  
 
 ```java
 public interface TokenProvider {
@@ -570,6 +574,9 @@ public interface TokenProvider {
 
 #### 2.1.1.2 TokenDto
 
+`TokenDto` 는 로그인 성공시에 callback url parameter 로 같이 보내줄 데이터 형식이다.  
+`{redirect_url}?access_token={}&refresh_token={}&expires_in={}&image_url={}` 와 같이 응답하게 된다.
+
 ```java
 @Getter
 public class TokenDto {
@@ -589,6 +596,247 @@ public class TokenDto {
 }
 ```
 
+#### 2.1.1.3 JWT 토큰 구현체
+
+[JwtTokenProvider](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/token/jwtUtils/JwtTokenProvider.java) github 코드 확인!
+
+<br>
+
+### 2.1.2. TokenResolver
+
+요청 헤더로부터 token string 을 꺼내오는 역할을 담당한다.  
+`Authorization: <type> <credentials>` 형태로 헤더를 사용하기 때문에, 토큰의 종류에 따라 resolve 하는 방식이 달라질 수 있다고 판단했다.  
+따라서 TokenResolver 인터페이스를 만들고, jwt 토큰을 리졸브하기 위한 구현체 JwtTokenResolver 를 생성했다.  
+jwt 토큰을 사용할 때 <type> 은 Bearer 를 사용한다.
+
+
+```java
+public interface TokenResolver {
+
+    /**
+     *
+     * @param request HttpServletRequest
+     * @return a resolved token from request header, otherwise null
+     */
+    String resolveTokenOrNull(HttpServletRequest request);
+}
+```
+```java
+public class JwtTokenResolver implements TokenResolver {
+
+    private static final String AUTHORIZATION_HEADER = "Authorization";
+
+    @Override
+    public String resolveTokenOrNull(HttpServletRequest request) {
+
+        String bearerToken = request.getHeader(AUTHORIZATION_HEADER);
+
+        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer "))
+            return bearerToken.substring(7);
+        else
+            return null;
+    }
+}
+```
+
+<br>
+
+## 2.2 토큰 재발급
+
+### 2.2.1. TokenReIssuer
+
+액세스 토큰이 만료되었을때, 사용자가 소유중인 리프레시 토큰으로 액세스 토큰을 재발급하는 로직이 존재한다.  
+`TokenReIssuer` 인터페이스를 작성하고, jwt 토큰 버전 구현체를 만들었다.  
+리프레시 토큰이 유효하지 않거나 만료되었으면, 다시 로그인 해야한다.
+
+```java
+public interface TokenReIssuer {
+
+    TokenDto reissueAccessToken(HttpServletRequest request) throws InvalidTokenException;
+
+}
+```
+```java
+@RequiredArgsConstructor
+public class JwtTokenReIssuer implements TokenReIssuer {
+
+    private final TokenProvider tokenProvider;
+    private final TokenResolver tokenResolver;
+    private final RefreshTokenRepository refreshTokenRepository;
+
+
+    @Override
+    public TokenDto reissueAccessToken(HttpServletRequest request) throws InvalidTokenException {
+
+        String refreshToken = tokenResolver.resolveTokenOrNull(request);
+
+        if (!tokenProvider.validate(refreshToken) ) {  // 리프레시 토큰 유효성 검사
+            throw new InvalidTokenException();
+        }
+
+        if (!refreshTokenRepository.existsByRefreshToken(refreshToken)) {  // db 에 리프레시 토큰이 존재하는지 검사
+            throw new RefreshTokenNotFoundException();
+        }
+
+        return tokenProvider.reissueAccessTokenUsing(refreshToken);  // 액세스 토큰 재발급
+    }
+}
+```
+
+### 2.2.2. 재발급 endpoint
+
+아래와 같이 `/token/refresh` endpoint 를 열어두었다.
+
+```java
+@RestController
+@RequiredArgsConstructor
+public class JwtTokenController {
+
+    private final TokenReIssuer tokenReIssuer;
+
+    @PostMapping("/token/refresh")
+    @Operation(summary = "access token 재발급을 요청한다.", description = "request 헤더 Authenticate 에 refreshToken 넣어서 보내줘야함.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200"),
+            @ApiResponse(responseCode = "401", description = "유효하지 않은 refreshToken")
+    })
+    public ResponseEntity<TokenDto> reissueAccessToken(HttpServletRequest request) {
+
+        TokenDto newAccessToken = tokenReIssuer.reissueAccessToken(request);
+
+        return ResponseEntity.ok(newAccessToken);
+    }
+}
+```
+
+<br>
+
+## 2.3. 토큰 인증
+
+ 이 인증 모듈은 `TokenAuthenticationProcessingFilter` 을 제공한다.  
+ 실제 리소스를 제공하는 모듈의 security 설정에서 이 필터를 적절하게 추가해주면 된다.  
+ 
+ 이 필터는 요청에 담긴 토큰의 권한을 추출하여 security context에 인증객체로 설정한다.  
+ 토큰이 유효하지 않은 형식이면 오류를 발생시켜서 401 response 응답한다.  
+ 토큰이 없는 요청은 아무런 인증객체가 설정되지 않은채 요청이 계속 진행된다. (아무런 권한이 없는 요청이다.)  
+
+### 2.3.1 인증 필터
+
+#### 2.3.1.1 필터 로직
+
+```java
+ @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+
+        String token = tokenResolver.resolveTokenOrNull(request);  // 토큰을 요청에서 꺼낸다.
+
+        if (SecurityContextHolder.getContext().getAuthentication() == null && StringUtils.hasText(token)) {  // 토큰이 있고, 이미 인증된 상태가 아닐 경우
+
+            try {
+                if (!tokenProvider.validate(token))  // 토큰이 유효하지 않은 경우
+                    throw new InvalidTokenException();
+
+                JwtAuthenticationResult authentication = (JwtAuthenticationResult) tokenProvider.decode(token);  // 토큰에 담긴 oauth2 로그인 정보 및 권한 추출
+                Object principal = userPrincipalService.loadUserPrincipal(authentication);  // 소셜 계정 정보를 이용해서 회원정보를 가져온다.
+                authentication.setPrincipal(principal);  인증객체의 principal로 주입한다.
+
+                // handle for authentication success
+                successfulAuthentication(request, response, filterChain, authentication);  // 여기까지 오면 인증 성공. 핸들러 호출
+
+            } catch (InvalidTokenException | UserPrincipalNotFoundException e) {
+                // Authentication failed
+                this.unsuccessfulAuthentication(request, response, e);  // 오류가 발생하면 실패 핸들러 호출, 401오류 응답 또는 리디렉션 수행한다.
+                return;
+            }
+        }
+
+        // If client doesn't have any token or under redirection, keep going to process client's request
+        filterChain.doFilter(request, response);
+    }
+```
+
+#### 2.3.1.2 인증 성공시
+
+성공시에 추가적으로 작업할 것이 있으면, 필터를 수정하는 것이 아니라 성공핸들러를 따로 만들어 주입하므로써 해결가능하도록 설정했다.  
+
+현재로써는 성공 핸들러가 따로 없어도 서비스 운영에 지장이 없어서, 따로 설정해두지 않은 상태이다.  
+
+```java
+    protected void successfulAuthentication(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
+                                  Authentication authResult) throws IOException, ServletException {
+
+        authResult.setAuthenticated(true);  // 인증 완료되었다고 설정.
+        ((JwtAuthenticationResult) authResult).setDetails(request.getRemoteAddr());  // request ip 설정
+        SecurityContextHolder.getContext().setAuthentication(authResult);  // 인증 객체를 securityContext에 저장
+        logger.trace("jwt token authentication success!");
+
+        if (this.successHandler != null) {  // 성공 핸들러가 있다면 수행.
+            logger.trace("Handling authentication success");
+            this.successHandler.onAuthenticationSuccess(request, response, authResult);
+        }
+    }
+```
+
+
+#### 2.3.1.3 인증 실패시
+
+실패핸들러는 `SimpleUrlAuthenticationFailureHandler` 를 상속받아서 `TokenAuthenticationFailureHandler` 타입으로 구현했는데,  
+
+defaultFailuerUrl 을 설정하면 리디렉션되고, 설정안하면 401 응답을 한다.  
+
+현재는 아무것도 설정하지 않아서 401 응답을 한다.  
+
+추가적으로 다른 작업을 하기 위해서는 `TokenAuthenticationFailureHandler`을 상속받아서 해결해야한다.  
+단순히 `SimpleUrlAuthenticationFailureHandler` 를 상속받아서 `@ComponentScan` 을 이용해 빈으로 등록하면 `SimpleUrlAuthenticationFailureHandler`를 상속 받은 다른 핸들러와의 충돌 염려가 있다. (`Oauth2AuthenticationFailureHandler` 과 충돌이 발생할 수 있다.) 따라서 필터가 주입받는 실패핸들러 타입 자체를  `TokenAuthenticationFailureHandler`로 설정해두었다.
+
+```java
+    protected void unsuccessfulAuthentication(HttpServletRequest request, HttpServletResponse response,
+                                              AuthenticationException failed) throws IOException, ServletException {
+
+        SecurityContextHolder.clearContext();
+        logger.trace("jwt token validation fail", failed);
+        logger.trace("Cleared SecurityContextHolder");
+        logger.trace("Handling authentication failure");
+        this.failureHandler.onAuthenticationFailure(request, response, failed); 
+    }
+```
+
+<br>
+
+### 2.3.2. 회원정보 가져오기
+
+필터 코드를 살펴보면 아래와 같은 코드가 존재한다.  
+
+```java
+        Object principal = userPrincipalService.loadUserPrincipal(authentication);  // 소셜 계정 정보를 이용해서 회원정보를 가져온다.
+        authentication.setPrincipal(principal);  인증객체의 principal로 주입한다.
+```
+
+요청을 받아서 응답을 하기 전까지 api server 는 현재 사용자의 신원을 식별할 수 있어야한다. 보통의 경우는 회원 엔티티의 id 값으로 구분한다.  
+
+따라서 jwt토큰을 decode 한 소셜계정 정보로, 회원id 값을 검색해서 인증결과에 넣는다. (엔티티를 통째로 넣어도 되겠지만 과한것같다.) `(소셜계정정보 + 권한정보 + 회원id)`가 담긴 인증결과를 `SecurityContext`에 저장한다. `SecurityContext` 는 ThreadLocal 하기 때문에 하나의 요청을 처리하는 동안 지속적으로 접근할 수 있다.  
+
+
+다만 인증 모듈이 회원 서비스를 의존하지 않도록 하기 위해서 (UserService를 직접 끌어다 쓰는 것 방지)  
+`UserPrincipalService` 인터페이스를 만들어서 회원 서비스가 구현하도록 강제했다(제어의 역전).  
+회원 서비스가 구현하지 않으면 `UserPrincipalService 타입` Bean이 하나도 없어서 프로젝트를 실행할 수 없다.  
+따라서 단순히 null 을 반환하는 `DefaultUserPrincipalService` 을 `@ConditionalOnMissingBean`으로 등록했다.  
+
+```java
+public interface UserPrincipalService {
+
+     <S extends Authentication> Object loadUserPrincipal(S authentication);
+}
+```
+```java
+public class DefaultUserPrincipalService implements UserPrincipalService {
+
+    @Override
+    public Object loadUserPrincipal(Authentication authentication) {
+        return null;
+    }
+}
+```
 
 
 
