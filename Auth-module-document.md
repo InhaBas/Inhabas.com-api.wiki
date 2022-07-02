@@ -8,6 +8,12 @@
     다른 모듈을 일체 의존하지 않는 순수 모듈이며, 크게 3가지로 구분되어 있다.  
     (1) `OAuth 2.0 인증` (2) `토큰 발급 및 갱신, 인증` (3) `예외`  
 
+<br>
+
+이 인증 모듈을 가져다가 사용하기 위해서는 다음과 같은 작업이 필요하다.
+1. [`UserAuthorityProvider` 구현](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document/#154-%EA%B8%B0%EC%A1%B4%ED%9A%8C%EC%9B%90-%EA%B6%8C%ED%95%9C-%EB%B6%88%EB%9F%AC%EC%98%A4%EA%B8%B0)
+2. [`UserPrincipalService` 구현](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document/#232-%ED%9A%8C%EC%9B%90%EC%A0%95%EB%B3%B4-%EA%B0%80%EC%A0%B8%EC%98%A4%EA%B8%B0)
+3. OAuth2 인증 설정 파일 작성 ([예시](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document/#16-%EC%84%A4%EC%A0%95-%ED%8C%8C%EC%9D%BC-%EC%98%88%EC%8B%9C)) 
 
 ***
 
@@ -342,7 +348,8 @@ public class Oauth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
 
 ## 1.5. OAuth2UserService 구현
 
-`DefaultOAuth2UserService`를 상속받아서, `loadUser`를 구현해야한다.
+`DefaultOAuth2UserService`를 상속받아서, `loadUser`를 구현해야한다.  
+반환된 `DefaultOAuth2User` 는 인증객체로 변환되어 최종적으로 `SuccessHandler`로 전달된다.
 
 <br>
 
@@ -468,6 +475,9 @@ public abstract class OAuth2UserInfo {
 
 ### 1.5.4. 기존회원 권한 불러오기
 
+여기서 불러온 권한은 `DefaultOAuth2User` 에 설정되어서  
+최종적으로 `SuccessHandler` 로 전달 -> 토큰 발급에 사용된다.  
+
 #### 1.5.4.1 로직 (제어의 역전)
 
 > 이 부분에서 조금 고민을 했었다.  
@@ -504,6 +514,67 @@ public class DefaultUserAuthorityProvider implements UserAuthorityProvider {
 ```
 
 <br>
+
+## 1.6. 설정 파일 예시
+
+
+```yml
+spring:
+  config:
+    activate.on-profile: dev
+  security:
+    oauth2:
+      client:
+        registration:
+          kakao:
+            client-id: # 적어야함
+            client-secret: # 적어야함
+            redirect-uri: https://dev.inhabas.com/api/login/oauth2/code/kakao
+            authorization-grant-type: authorization_code
+            client-authentication-method: POST
+            client-name: Kakao
+            scope:
+              - gender
+              - profile_nickname
+              - profile_image
+              - account_email
+          naver:
+            client-id: # 적어야함
+            client-secret: # 적어야함
+            redirect-uri: https://dev.inhabas.com/api/login/oauth2/code/naver
+            authorization-grant-type: authorization_code
+            client-authentication-method: POST
+            client-name: Naver
+            scope:
+              - name
+              - email
+          google:
+            redirect-uri: https://dev.inhabas.com/api/login/oauth2/code/google
+            client-id: # 적어야함
+            client-secret: # 적어야함
+            scope:
+              - profile
+              - email
+        provider:
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
+          naver:
+            authorization-uri: https://nid.naver.com/oauth2.0/authorize
+            token-uri: https://nid.naver.com/oauth2.0/token
+            user-info-uri: https://openapi.naver.com/v1/nid/me
+            user-name-attribute: response
+
+auth:
+  oauth2:
+    authorizedRedirectUris:
+      - https://dev.inhabas.com/
+      - http://localhost:8080/
+
+    default-redirect-uri: https://dev.inhabas.com/
+```
 
 ***
 
@@ -837,6 +908,36 @@ public class DefaultUserPrincipalService implements UserPrincipalService {
     }
 }
 ```
+회원 서비스에서 `UserPrincipalService` 를 구현하는 예시는 아래와 같다.
+```java
+@Component
+@RequiredArgsConstructor
+public class MemberPrincipalService implements UserPrincipalService {
+
+    private final MemberSocialAccountRepository memberSocialAccountRepository;
+
+    /**
+     * uid 와 provider 로 기존회원을 검색한다.
+     * @return MemberId
+     * @exception UserPrincipalNotFoundException 최종적으로 가입되지 않은 회원이라고 판단되면 오류를 발생시킨다.
+     * */
+    @Transactional
+    @Override
+    public Object loadUserPrincipal(Authentication authentication) {
+
+        OAuth2UserInfoAuthentication oauth2UserInfoToken = (OAuth2UserInfoAuthentication) authentication;
+        OAuth2Provider provider = OAuth2Provider.convert(oauth2UserInfoToken.getProvider());
+        UID uid = new UID(oauth2UserInfoToken.getUid());
+        Email email = new Email(oauth2UserInfoToken.getEmail());
+
+        return this.getMemberId(provider, uid, email)
+                .orElseThrow(()->{ throw new UserPrincipalNotFoundException(); });
+    }
+
+    // ... 생략 ...
+}
+```
+
 
 <br>
 
