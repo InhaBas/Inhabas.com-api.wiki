@@ -183,7 +183,7 @@ AuthorizationRequestRepository 을 상속받아서 4개의 메소드를 구현�
 #### 1.4.1.1 로직
 
 아무런 오류도 발생하지 않고 Oauth2 인증이 끝나면, 실행된다.  
-`{redirect_url}?access_token={}&refresh_token={}&expires_in={}&image_url={}`처럼 응답하는 것을 목표로 한다.
+`{redirect_url}?access_token={}&refresh_token={}&expires_in={}&image_url={}`처럼 응답하는 것을 목표로 한다.  
 성공 핸들러의 로직은 아래와 같다.
 
 > 1. request cookie 에서 {redirect_url} 을 꺼낸다.
@@ -488,6 +488,7 @@ public interface UserAuthorityProvider {
 아무런 구현체도 없으면 실행 시 오류가 발생한다.  
 따라서 기본 구현체를 만들어두고 `@ConditionalOnMissingBean`으로 빈으로 등록했다.  
 회원 서비스에서 따로 구현을 하면, 이 구현체는 사용되지 않는다.  
+따로 구현을 하지 않으면, 이 구현체가 Bean으로 등록되어 모든 사용자는 `anonymous` 라는 권한을 갖는다.
 
 ```java
 public class DefaultUserAuthorityProvider implements UserAuthorityProvider {
@@ -505,6 +506,93 @@ public class DefaultUserAuthorityProvider implements UserAuthorityProvider {
 ***
 
 # 2. 토큰
+
+    OAuth2 인증이 성공적으로 끝나고 기존 회원이라는 사실이 최종적으로 확인되면, successHanlder 가 호출된다.  
+    핸들러에서는 해당 회원에게 토큰을 발급하고, api 요청을 할때마다 요청 헤더에 `Authorization : Bearer {access_token}` 형식으로 넣어주어야 한다.  
+    그러면 api server 에서는 securityFilterChain 에서 해당 토큰을 인증하고 인증 결과를 `securityContext` 에 담도록 해야한다.  
+    `securityContext` 에 담긴 인증결과를 기반으로 접근 제어를 한다.  
+
+    따라서 구현한 사항은 다음과 같다.  
+    1. 토큰 생성
+    2. 토큰 재발급
+    3. 토큰을 인증하는 Filter
+
+    추가적으로 여기서는 JWT 토큰을 사용하지만, 다른 형태의 토큰을 사용할 수 있으므로  
+    Token에 대한 추상화 수준을 높이고 JWT 토큰을 구현체로 사용하도록 했다.
+
+## 2.1. 토큰 생성
+
+### 2.1.1 TokenProvider
+
+(1) 액세스 토큰 및 리프레시 토큰 생성
+(2) 토큰 유효성 검증
+(3) 토큰 decode : 토큰 정보를 해석해서 securityContext 에 담을 수 있는 `AbstractAuthenticationToken` 의 subclass type 으로 반환한다.
+
+```java
+public interface TokenProvider {
+
+    boolean validate(String token);
+
+    TokenAuthenticationResult decode(String token);
+
+    TokenDto reissueAccessTokenUsing(String refreshToken) throws JwtException;
+
+    /**
+     * @param authentication the result of OAuth 2.0 authentication
+     * @return jwt token string
+     */
+    String createAccessToken(Authentication authentication);
+
+    /**
+     * Some transactions may occur here whenever need to save refresh tokens.
+     * @param authentication the result of OAuth 2.0 authentication
+     * @return jwt token string
+     */
+    String createRefreshToken(Authentication authentication);
+
+    /**
+     * @return get {@code expires_in} response parameter value of the access token in seconds
+     */
+    Long getExpiration();
+}
+```
+
+#### 2.1.1.1 TokenAuthenticationResult
+
+![image](https://user-images.githubusercontent.com/81698076/176987796-e818fde7-c1ed-4a26-9fbc-efcfe345d77f.png)
+
+
+토큰 정보를 해석해서 securityContext 에 담을 수 있는 `AbstractAuthenticationToken` 의 subclass type 인 `TokenAuthenticationResult`으로 반환한다.  
+
+이 모듈에서 사용하는 토큰은 OAuth2 인증결과를 바탕으로 만들기 때문에, `OAuth2UserInfoAuthentication` 클래스를 만들어서 OAuth2 사용자 정보를 담는다.  
+
+토큰 도메인의 구현체 도메인인 JwtToken 은 최종적으로 `OAuth2UserInfoAuthentication`를 상속받아서 `JwtAuthenticationResult` 를 인증객체로 사용한다.  
+
+#### 2.1.1.2 TokenDto
+
+```java
+@Getter
+public class TokenDto {
+
+    private final String grantType;
+    private final String accessToken;
+    private final String refreshToken;
+    private final Long expiresIn;
+
+    @Builder
+    public TokenDto(String grantType, String accessToken, String refreshToken, Long accessTokenExpireDate) {
+        this.grantType = grantType;
+        this.accessToken = accessToken;
+        this.refreshToken = refreshToken;
+        this.expiresIn = accessTokenExpireDate;
+    }
+}
+```
+
+
+
+
+
 
 <br>
 
