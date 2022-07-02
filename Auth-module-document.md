@@ -960,7 +960,7 @@ public class MemberPrincipalService implements UserPrincipalService {
 `ExceptionTranslationFilter`는 `AuthenticationException` or `AccessDeniedException` 만 처리할 수 있다.  
 기본적으로 위의 예외가 발생하면 403 forbidden response 를 발생시킨다.
 <details>
-    <summary>ExceptionTranslationFilter 403 예외 코드<summary/>
+    <summary>ExceptionTranslationFilter 403 예외 코드</summary>
 
 ```java
 	private void handleSpringSecurityException(HttpServletRequest request, HttpServletResponse response,
@@ -1015,7 +1015,7 @@ public class MemberPrincipalService implements UserPrincipalService {
 		this.authenticationEntryPoint.commence(request, response, reason);  // this.authenticationEntryPoint 가 기본값으로 Http403ForbiddenEntryPoint 임
 	}
 ```
-<details/>
+</details>
 
 따라서 인증 모듈에서 예외를 발생시키려면,  
 `AuthenticationException` or `AccessDeniedException` 종류의 예외를 발생시켜야 한다.  
