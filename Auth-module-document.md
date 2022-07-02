@@ -1,6 +1,6 @@
 # Introduction.
 - written by [@유동현](https://github.com/Dong-Hyeon-Yu)
-- final update : 2022-07-01
+- final update : 2022-07-02
 
 <br>
 
@@ -838,15 +838,158 @@ public class DefaultUserPrincipalService implements UserPrincipalService {
 }
 ```
 
-
-
-
-
 <br>
 
 ***
 
 # 3. 예외
+
+![image](https://user-images.githubusercontent.com/81698076/176990905-0932fea7-0e88-4dfd-ac99-4eda9346d847.png)
+
+`SpringSecurityFilterChain`은 `ServletContainer` 밖에 존재한다.  
+`ServletContainer` 밖에서 발생한 예외는 `ExceptionTranslationFilter`에서 처리하게 된다.  
+`ExceptionTranslationFilter`는 `AuthenticationException` or `AccessDeniedException` 만 처리할 수 있다.  
+기본적으로 위의 예외가 발생하면 403 forbidden response 를 발생시킨다.
+<details>
+    <summary>ExceptionTranslationFilter 403 예외 코드<summary/>
+
+```java
+	private void handleSpringSecurityException(HttpServletRequest request, HttpServletResponse response,
+			FilterChain chain, RuntimeException exception) throws IOException, ServletException {
+		if (exception instanceof AuthenticationException) {
+			handleAuthenticationException(request, response, chain, (AuthenticationException) exception);
+		}
+		else if (exception instanceof AccessDeniedException) {
+			handleAccessDeniedException(request, response, chain, (AccessDeniedException) exception);
+		}
+	}
+```
+```java
+	private void handleAuthenticationException(HttpServletRequest request, HttpServletResponse response,
+			FilterChain chain, AuthenticationException exception) throws ServletException, IOException {
+		this.logger.trace("Sending to authentication entry point since authentication failed", exception);
+		sendStartAuthentication(request, response, chain, exception);  // <----------------주목
+	}
+
+	private void handleAccessDeniedException(HttpServletRequest request, HttpServletResponse response,
+			FilterChain chain, AccessDeniedException exception) throws ServletException, IOException {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		boolean isAnonymous = this.authenticationTrustResolver.isAnonymous(authentication);
+		if (isAnonymous || this.authenticationTrustResolver.isRememberMe(authentication)) {
+			if (logger.isTraceEnabled()) {
+				logger.trace(LogMessage.format("Sending %s to authentication entry point since access is denied",
+						authentication), exception);
+			}
+			sendStartAuthentication(request, response, chain,  // <----------------주목
+					new InsufficientAuthenticationException(
+							this.messages.getMessage("ExceptionTranslationFilter.insufficientAuthentication",
+									"Full authentication is required to access this resource")));
+		}
+		else {
+			if (logger.isTraceEnabled()) {
+				logger.trace(
+						LogMessage.format("Sending %s to access denied handler since access is denied", authentication),
+						exception);
+			}
+			this.accessDeniedHandler.handle(request, response, exception); 
+		}
+	}
+```
+```java
+	protected void sendStartAuthentication(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
+			AuthenticationException reason) throws ServletException, IOException {
+		// SEC-112: Clear the SecurityContextHolder's Authentication, as the
+		// existing Authentication is no longer considered valid
+		SecurityContext context = SecurityContextHolder.createEmptyContext();
+		SecurityContextHolder.setContext(context);
+		this.requestCache.saveRequest(request, response);
+		this.authenticationEntryPoint.commence(request, response, reason);  // this.authenticationEntryPoint 가 기본값으로 Http403ForbiddenEntryPoint 임
+	}
+```
+<details/>
+
+따라서 인증 모듈에서 예외를 발생시키려면,  
+`AuthenticationException` or `AccessDeniedException` 종류의 예외를 발생시켜야 한다.  
+
+<br>
+
+## 3.1. 오류 코드 
+
+발생할 수 있는 오류 코드를 인터페이스에 String 값으로 저장해두었다.  
+모든 오류는 아래에서 오류 코드로 작성해서 처리되어야한다.  
+
+```java
+public interface AuthExceptionCodes {
+
+    //... 생략 ...
+
+    /**
+     * {@code unauthorized_redirect_uri} - The value of one or more redirection URIs is
+     * unauthorized.
+     */
+    String UNAUTHORIZED_REDIRECT_URI = "unauthorized_redirect_uri";
+
+    /**
+     * {@code unsupported_oauth2_provider} - 지원하지 않는 소셜로그인
+     */
+    String UNSUPPORTED_OAUTH2_PROVIDER = "unsupported_oauth2_provider";
+
+
+    /**
+     * {@code invalid_user_info} - 인증에 필수적인 정보가 Oauth provider 로부터 전달되지 않았음.
+     * 사용자가 개인정보 제공에 비동의했거나, 제대로 계정 정보를 설정하지 않은 경우 발생
+     */
+    String INVALID_USER_INFO = "invalid_user_info";
+
+    /**
+     * {@code user_not_found} - request 에 담긴 토큰정보를 사용해 기존 사용자 정보를 조회하였으나, 존재하지 않는 경우 발생.
+     * @see com.inhabas.api.auth.domain.token.securityFilter.TokenAuthenticationProcessingFilter
+     */
+    String USER_NOT_FOUND = "user_not_found";
+}
+```
+
+## 3.2. CustomAuthException  
+
+모든 커스텀 오류는 `AuthenticationException`을 상속받은 `CustomAuthException` 을 상속받아서 구현해야한다.  
+
+오류 코드를 기반으로 오류를 발생시키도록 한다.  
+
+`AuthenticationException` 를 상속받았기 때문에 `ExceptionTranslationFilter`에서 403 응답으로 처리될 수 있다.  
+
+
+```java
+
+/**
+ * {@code auth-module} 에서 발생하는 오류들은 {@code CustomAuthException} 을 상속받아서 구현해야함.
+ * 특히 spring security filter에서 발생하는 오류들을 처리하기 위해서는 필수적으로 {@code AuthenticationException} 을 상속받아야함.
+ */
+public abstract class CustomAuthException extends AuthenticationException {
+
+    private final String exceptionCode;
+
+    /**
+     * @param exceptionCode the {@link AuthExceptionCodes Authentication Exception Codes}
+     */
+    public CustomAuthException(String exceptionCode) {
+        super(exceptionCode);
+        this.exceptionCode = exceptionCode;
+    }
+
+    public String getExceptionCode() {
+        return exceptionCode;
+    }
+}
+```
+```java
+public class InvalidUserInfoException extends CustomAuthException {
+
+    public InvalidUserInfoException() {
+        super(AuthExceptionCodes.INVALID_USER_INFO);
+    }
+}
+```
+
 
 
 
