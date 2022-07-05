@@ -2,7 +2,7 @@
 
 # Introduction.
 - written by [@유동현](https://github.com/Dong-Hyeon-Yu)
-- final update : 2022-07-02
+- final update : 2022-07-05
 
 <br>
 
@@ -364,9 +364,11 @@ public class Oauth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
 ### 1.5.1. 로직
 
 > 1. OAuth2 인증 결과를 이용하여 사용자 정보를 정제, 추출한다.
-> 2. 로그인 및 회원가입에 필요한 필수 값이 다 들어있는지 검사한다.
+> 2. 로그인 및 회원가입에 필요한 필수 값이 다 들어있는지 검사한다.  
+>   2-1. 필수값이 넘어오지 않으면, 오류를 던진다.
 > 3. 해당 소셜 계정을 db에 저장한다. (로그인 로그)
-> 4. 소셜 계정 정보로 기존 회원 권한을 조회하여 들고 온다.
+> 4. 소셜 계정 정보로 기존 회원 권한을 조회하여 들고 온다.  
+>   4-1. 기존 회원이 아니면, 오류를 던진다.  
 > 5. (소셜 게정 + 권한) 정보를 반환
 
 <br>
@@ -396,7 +398,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         // db 에 소셜 계정 정보 update
         socialAccountService.updateSocialAccountInfo(oAuth2UserInfo);
 
-        // 현재 로그인하려는 유저에 맞는 권한을 들고옴.
+        // 현재 로그인하려는 유저에 맞는 권한을 들고옴. (기존회원이 아니라면 오류를 던져야한다.)
         Collection<SimpleGrantedAuthority> authorities = userAuthorityProvider.determineAuthorities(oAuth2UserInfo);
 
         String nameAttributeKey = userRequest.getClientRegistration().getProviderDetails().getUserInfoEndpoint()
@@ -486,12 +488,17 @@ public abstract class OAuth2UserInfo {
 여기서 불러온 권한은 `DefaultOAuth2User` 에 설정되어서  
 최종적으로 `SuccessHandler` 로 전달 -> 토큰 발급에 사용된다.  
 
+기존 회원이 아니라면 ['invalid_user_info'](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/exception/AuthExceptionCodes.java#L69) 코드를 갖는 `UserNotFoundException`를 던져서 로그인 실패하도록 해야한다.
+
 #### 1.5.4.1 로직 (제어의 역전)
 
 > 이 부분에서 조금 고민을 했었다.  
 > 인증 모듈은 순수한 모듈이어야 하지, 회원 서비스를 의존해서는 안된다고 생각했다.  
 > 하지만 회원 서비스를 통해야만, 회원 권한 정보를 불러올 수 있었다.  
 > 그래서 `UserAuthorityProvider` 라는 인터페이스를 만들어서, 회원 서비스가 determineAuthorities 메소드를 구현하도록 강제했다. (제어의 역전)  
+> 기존회원을 검사해서 권한을 들고오는 것은, 각자의 구현에 맞기도록 한다.  
+> 다만 위에서 언급한대로, 비회원이 로그인되는 것을 방지하기 위해서는  `UserNotFoundException` 을 던져야한다.  
+> 그러면 `{redirect_url}?error=user_not_found` 로 리디렉션 되고, 프론트 단에서 적절히 처리해주면 된다.  
 
 #### 1.5.4.2 인터페이스
 
