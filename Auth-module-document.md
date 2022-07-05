@@ -488,7 +488,7 @@ public abstract class OAuth2UserInfo {
 여기서 불러온 권한은 `DefaultOAuth2User` 에 설정되어서  
 최종적으로 `SuccessHandler` 로 전달 -> 토큰 발급에 사용된다.  
 
-기존 회원이 아니라면 ['invalid_user_info'](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/exception/AuthExceptionCodes.java#L69) 코드를 갖는 `UserNotFoundException`를 던져서 로그인 실패하도록 해야한다.
+기존 회원이 아니라면 ['USER_NOT_FOUND'](https://github.com/InhaBas/Inhabas.com-api/blob/dev/auth-module/src/main/java/com/inhabas/api/auth/domain/exception/AuthExceptionCodes.java#L70) 오류코드를 갖는 `UserNotFoundException`를 던져서 로그인 실패하도록 해야한다.
 
 #### 1.5.4.1 로직 (제어의 역전)
 
