@@ -20,6 +20,37 @@
 1. [`UserAuthorityProvider` 구현](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document#154-%EA%B8%B0%EC%A1%B4%ED%9A%8C%EC%9B%90-%EA%B6%8C%ED%95%9C-%EB%B6%88%EB%9F%AC%EC%98%A4%EA%B8%B0)
 2. [`UserPrincipalService` 구현](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document#232-%ED%9A%8C%EC%9B%90%EC%A0%95%EB%B3%B4-%EA%B0%80%EC%A0%B8%EC%98%A4%EA%B8%B0)
 3. OAuth2 인증 설정 파일 작성 ([예시](https://github.com/InhaBas/Inhabas.com-api/wiki/Auth-module-document#16-%EC%84%A4%EC%A0%95-%ED%8C%8C%EC%9D%BC-%EC%98%88%EC%8B%9C))  
+4. `SocialAccount` 와 `RefreshToken` 테이블 생성
+<details>
+    <summary>socialaccount 테이블</summary>
+```sql
+create table socialaccount
+(
+	id int auto_increment
+		primary key,
+	provider varchar(30) not null,
+	uid varchar(191) not null,
+	last_login datetime default current_timestamp() not null,
+	date_joined datetime not null,
+	extra_data longtext null,
+	profile_image_url varchar(1000) null,
+	constraint unique_socialaccount
+		unique (provider, uid)
+);
+  ```
+</details>
+<details>
+    <summary>refresh_token 테이블</summary>
+```sql
+create table refresh_token
+(
+	id bigint auto_increment
+		primary key,
+	created datetime(6) null,
+	refresh_token varchar(1000) not null
+);
+```
+</details>
 
 <br>
 
